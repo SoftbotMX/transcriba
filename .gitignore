@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv
+*.nosync
+dist/
+.pytest_cache/
+.superpowers/
