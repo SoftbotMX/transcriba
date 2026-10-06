@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -39,8 +40,10 @@ def _language(value: str) -> str | None:
 
 
 def _key(path: Path) -> str:
-    """Identidad de un archivo de salida como la ve el disco de macOS (sin mayúsculas, NFC)."""
-    return unicodedata.normalize("NFC", str(path)).casefold()
+    """Identidad física de un archivo como la ve el disco de macOS: carpeta real
+    (sin `..` ni symlinks), sin mayúsculas y en NFC."""
+    real = path.parent.resolve() / path.name
+    return unicodedata.normalize("NFC", str(real)).casefold()
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -91,9 +94,12 @@ def _collect(inputs: list[Path]) -> tuple[list[tuple[Path, Path]], list[Path]]:
 
 def _write_atomic(path: Path, content: str) -> None:
     """Un corte a media escritura no debe dejar una salida truncada que luego pase por 'ya transcrita'."""
-    tmp = path.with_name(f".{path.name}.tmp")
+    # Nombre único con creación exclusiva: no sigue un symlink plantado ni choca con otro proceso.
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(name)
     try:
-        tmp.write_text(content, encoding="utf-8")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -118,21 +124,30 @@ def main(argv: list[str] | None = None) -> int:
 
     # Salidas ya ocupadas en esta corrida (escritas o existentes); un archivo que falla no reserva nada.
     planned: set[str] = set()
+    inputs = {_key(src) for src, _ in items}
     total = len(items)
     try:
         for i, (src, rel) in enumerate(items, 1):
             base = (args.out / rel) if args.out else src
             outputs = {fmt: base.with_suffix(f".{fmt}") for fmt in args.format}
             keys = {_key(p) for p in outputs.values()}
+            if inputs & keys:
+                _err(f"[{i}/{total}] ✗ {src}: la salida sobrescribiría un archivo de entrada; se omite")
+                errors += 1
+                continue
             if planned & keys:
                 _err(f"[{i}/{total}] ✗ {src}: su salida choca con otro archivo del lote; se omite")
                 errors += 1
                 continue
 
-            if not args.force and all(p.exists() for p in outputs.values()):
-                planned.update(keys)
-                print(f"[{i}/{total}] ⏭  {src} (ya transcrito)", flush=True)
-                continue
+            # Sin --force solo se escriben los formatos que faltan: una salida existente
+            # (quizá corregida a mano) no se toca.
+            if not args.force:
+                outputs = {fmt: p for fmt, p in outputs.items() if not p.is_file()}
+                if not outputs:
+                    planned.update(keys)
+                    print(f"[{i}/{total}] ⏭  {src} (ya transcrito)", flush=True)
+                    continue
 
             print(f"[{i}/{total}] {src} …", flush=True)
             try:

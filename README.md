@@ -34,6 +34,7 @@ Toda falla esperable lanza `TranscribaError` con un mensaje que explica qué hac
 ```bash
 transcriba video.mp4                         # deja video.txt y video.srt al lado
 transcriba carpeta/ --format srt,vtt,json    # recursivo; salta los ya transcritos
+                                             # sin --force nunca sobrescribe una salida existente
 transcriba carpeta/ --out salidas/ --force   # re-transcribe en otra carpeta
 transcriba x.mp4 --language auto --model large-v3 --backend faster
 ```
@@ -50,6 +51,12 @@ transcriba x.mp4 --language auto --model large-v3 --backend faster
 
 Se descargan una vez al caché de Hugging Face (`~/.cache/huggingface/hub`, o `HF_HOME`),
 o a `cache_dir`. Cada motor descarga su propio formato.
+
+## Límites conocidos
+- **Memoria:** el audio completo se carga en RAM como float32 (~230 MB por hora) además del modelo.
+  En un VPS de 4 GB, más de ~6 horas en un solo archivo puede agotar la memoria; conviene partir el video.
+- **Concurrencia:** dos procesos sobre la misma carpeta no se coordinan. No corrompen archivos
+  (escritura atómica con temporales únicos), pero transcriben dos veces y gana la última.
 
 ## Desarrollo
 ```bash

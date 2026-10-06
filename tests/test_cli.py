@@ -202,3 +202,48 @@ def test_appledouble_files_are_ignored(tmp_path, fake):
     touch(tmp_path / "._video.mp4")
     assert cli.main([str(tmp_path)]) == 0
     assert [c["path"].name for c in fake] == ["video.mp4"]
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_output_that_would_overwrite_an_input_is_refused(tmp_path, fake, force):
+    media = tmp_path / "grabacion.txt"  # medio legible por ffmpeg con extensión de salida
+    media.write_bytes(b"original")
+    argv = [str(media)] + (["--force"] if force else [])
+    assert cli.main(argv) == 1
+    assert media.read_bytes() == b"original"
+    assert fake == []
+
+
+def test_atomic_write_does_not_follow_a_planted_temp_symlink(tmp_path, fake):
+    v = tmp_path / "clip.mp4"
+    v.write_bytes(b"video")
+    (tmp_path / ".clip.txt.tmp").symlink_to(v)
+    assert cli.main([str(v)]) == 0
+    assert v.read_bytes() == b"video"
+    assert (tmp_path / "clip.txt").read_text(encoding="utf-8") == "texto de clip\n"
+
+
+def test_collision_compares_physical_paths_not_spelling(tmp_path, fake, monkeypatch):
+    touch(tmp_path / "media" / "interview.mp3")
+    touch(tmp_path / "media" / "interview.wav")
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["media/interview.mp3", str(tmp_path / "media" / "interview.wav")]) == 1
+    assert len(fake) == 1
+
+
+def test_existing_outputs_are_kept_without_force(tmp_path, fake):
+    v = touch(tmp_path / "clip.mp4")
+    (tmp_path / "clip.txt").write_text("corregido a mano\n", encoding="utf-8")
+    assert cli.main([str(v)]) == 0
+    assert (tmp_path / "clip.txt").read_text(encoding="utf-8") == "corregido a mano\n"
+    assert (tmp_path / "clip.srt").exists()
+    assert cli.main([str(v), "--force"]) == 0
+    assert (tmp_path / "clip.txt").read_text(encoding="utf-8") == "texto de clip\n"
+
+
+def test_directories_named_like_outputs_are_not_treated_as_done(tmp_path, fake, capsys):
+    v = touch(tmp_path / "clip.mp4")
+    (tmp_path / "clip.txt").mkdir()
+    (tmp_path / "clip.srt").mkdir()
+    assert cli.main([str(v)]) == 1
+    assert "ya transcrito" not in capsys.readouterr().out

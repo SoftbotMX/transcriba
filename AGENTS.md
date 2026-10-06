@@ -18,6 +18,11 @@ Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice globa
 - Lógica nueva entra por TDD; los tests rápidos usan backends falsos, nunca modelos reales.
 - Fuera de alcance salvo decisión explícita: diarización, traducción, app web, servicio HTTP.
 
+## Deuda anotada (decidida, no olvidada)
+- Audio de horas: se carga entero en RAM (float32). Arreglo de fondo = transcribir por trozos con
+  solape y unir timestamps; fuera del spec v0.1.
+- Sin lock entre procesos concurrentes sobre la misma carpeta (ver README › Límites).
+
 ## Gotchas
 - **faster-whisper recibe audio decodificado (numpy), no la ruta.** Con ruta usa PyAV, y
   faster-whisper 1.2.1 + PyAV 19 truena (`metadata_errors`). No "simplificar" a pasar la ruta.

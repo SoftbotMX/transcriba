@@ -83,3 +83,31 @@ def test_read_wav_returns_float32_in_unit_range(tmp_path):
     data = audio.read_wav(wav)
     assert data.dtype == np.float32
     assert data.tolist() == [0.0, 0.5, -1.0]
+
+
+def test_unusable_temp_dir_becomes_audio_extraction_error(tmp_path, monkeypatch):
+    f = tmp_path / "a.mp4"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(audio.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+
+    def no_tmp(*args, **kwargs):
+        raise FileNotFoundError("No usable temporary directory found")
+
+    monkeypatch.setattr(audio.tempfile, "TemporaryDirectory", no_tmp)
+    with pytest.raises(AudioExtractionError, match="temporal"):
+        with audio.extract_audio(f):
+            pass
+
+
+def test_ffmpeg_launch_failure_becomes_audio_extraction_error(tmp_path, monkeypatch):
+    f = tmp_path / "a.mp4"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(audio.shutil, "which", lambda _: "/no/existe/ffmpeg")
+
+    def boom(*args, **kwargs):
+        raise PermissionError("Permission denied")
+
+    monkeypatch.setattr(audio.subprocess, "run", boom)
+    with pytest.raises(AudioExtractionError, match="ffmpeg"):
+        with audio.extract_audio(f):
+            pass

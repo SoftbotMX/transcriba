@@ -23,15 +23,25 @@ def extract_audio(path: str | Path) -> Iterator[Path]:
             "No se encontró ffmpeg en el PATH. Instálalo: `brew install ffmpeg` (macOS) "
             "o `apt install ffmpeg` (Linux)."
         )
-    with tempfile.TemporaryDirectory(prefix="transcriba-") as tmp:
+    try:
+        tmpdir = tempfile.TemporaryDirectory(prefix="transcriba-")
+    except OSError as e:
+        raise AudioExtractionError(
+            f"No se pudo crear un directorio temporal para {src}: {e}. "
+            "Revisa TMPDIR y el espacio libre en disco."
+        ) from e
+    with tmpdir as tmp:
         wav = Path(tmp) / "audio.wav"
-        proc = subprocess.run(
-            [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-             "-i", str(src), "-vn", "-ac", "1", "-ar", "16000",
-             "-c:a", "pcm_s16le", "-f", "wav", str(wav)],
-            capture_output=True,
-            text=True,
-        )
+        try:
+            proc = subprocess.run(
+                [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", str(src), "-vn", "-ac", "1", "-ar", "16000",
+                 "-c:a", "pcm_s16le", "-f", "wav", str(wav)],
+                capture_output=True,
+                text=True,
+            )
+        except OSError as e:
+            raise AudioExtractionError(f"No se pudo ejecutar ffmpeg ({ffmpeg}) para {src}: {e}") from e
         # Se cuentan muestras, no bytes: ffmpeg agrega chunks al header y un WAV vacío pesa ~78 B.
         if proc.returncode != 0 or not wav.exists() or _frames(wav) == 0:
             tail = "\n".join(proc.stderr.strip().splitlines()[-5:]) or "el archivo no tiene pista de audio"
@@ -59,7 +69,16 @@ def read_wav(wav: Path):
     """
     import numpy as np
 
+    # Por bloques sobre un arreglo prealocado: el pico es el float32 final más un bloque,
+    # no los bytes PCM completos más su conversión (~1/3 menos con audio de horas).
+    block = 16000 * 60
     with wave.open(str(wav)) as w:
-        audio = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32)
-    audio /= 32768.0  # in-place: en videos largos evita una tercera copia en memoria
+        audio = np.empty(w.getnframes(), dtype=np.float32)
+        pos = 0
+        while chunk := w.readframes(block):
+            samples = np.frombuffer(chunk, dtype="<i2")
+            audio[pos:pos + len(samples)] = samples
+            pos += len(samples)
+    audio = audio[:pos]
+    audio /= 32768.0
     return audio
