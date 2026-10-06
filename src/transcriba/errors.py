@@ -1,0 +1,22 @@
+class TranscribaError(Exception):
+    """Error base de transcriba. Toda falla esperable hereda de aquí."""
+
+
+class InputNotFoundError(TranscribaError):
+    pass
+
+
+class FFmpegNotFoundError(TranscribaError):
+    pass
+
+
+class AudioExtractionError(TranscribaError):
+    pass
+
+
+class BackendNotInstalledError(TranscribaError):
+    pass
+
+
+class UnknownModelError(TranscribaError):
+    pass
