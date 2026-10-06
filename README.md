@@ -58,6 +58,10 @@ uv run pytest            # suite rápida, sin modelos
 uv run pytest -m slow    # integración real con el modelo tiny
 ```
 
-Si `uv run transcriba` falla con `ModuleNotFoundError: No module named 'transcriba'` en macOS:
-el sistema marcó como ocultos los `.pth` del venv y Python ≥ 3.12.13 los ignora. Arreglo:
-`chflags nohidden .venv/lib/python3.*/site-packages/*.pth`
+En macOS con el Escritorio en iCloud, el entorno vive fuera de la sincronización:
+`.venv` es un enlace a `.venv.nosync` (y `.git` un fichero que apunta a `.git.nosync`).
+Si iCloud sincroniza el venv, marca sus `.pth` como ocultos, Python ≥ 3.12.13 los ignora
+y aparece `ModuleNotFoundError: No module named 'transcriba'`. Para recrearlo:
+```bash
+rm -rf .venv .venv.nosync && mkdir .venv.nosync && ln -s .venv.nosync .venv && uv sync --all-extras
+```

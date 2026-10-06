@@ -21,6 +21,8 @@ Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice globa
 ## Gotchas
 - **faster-whisper recibe audio decodificado (numpy), no la ruta.** Con ruta usa PyAV, y
   faster-whisper 1.2.1 + PyAV 19 truena (`metadata_errors`). No "simplificar" a pasar la ruta.
-- **`.pth` ocultos en macOS:** el proyecto vive en el Escritorio y macOS marca `hidden` los `.pth`
-  del venv; Python 3.12.13 los ignora y `transcriba` deja de importarse. pytest no depende de eso
-  (`pythonpath = ["src"]`); para la CLI: `chflags nohidden .venv/lib/python3.*/site-packages/*.pth`.
+- **iCloud / `.nosync`:** el proyecto vive en el Escritorio (iCloud). `.venv` → `.venv.nosync` y
+  `.git` es un fichero `gitdir: .git.nosync`, como el resto de los repos de Softbot. Si el venv
+  se sincroniza, iCloud marca `hidden` sus `.pth`, Python 3.12.13 los ignora y `transcriba` deja de
+  importarse. Nunca recrear `.venv` como carpeta normal; usar `nosync .venv` o la receta del README.
+  pytest no depende de eso (`pythonpath = ["src"]`).
