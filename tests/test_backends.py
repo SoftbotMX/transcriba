@@ -1,3 +1,4 @@
+import os
 import sys
 import types
 from pathlib import Path
@@ -130,7 +131,9 @@ def test_importing_package_does_not_import_engines():
         "import sys, transcriba.backends; "
         "assert 'mlx_whisper' not in sys.modules and 'faster_whisper' not in sys.modules"
     )
-    subprocess.run([sys.executable, "-c", code], check=True)
+    # PYTHONPATH explícito: en macOS los .pth del venv pueden quedar ocultos e ignorados.
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "PYTHONPATH": src})
 
 
 def test_faster_backend_passes_decoded_audio_not_path(monkeypatch, tmp_path):
