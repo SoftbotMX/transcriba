@@ -39,6 +39,24 @@ transcriba carpeta/ --out salidas/ --force   # re-transcribe en otra carpeta
 transcriba x.mp4 --language auto --model large-v3 --backend faster
 ```
 
+## Cortar clips
+```python
+from transcriba import cut, parse_time
+
+clip = cut("entrevista.mp4", start=83.0, end=130.0)                 # exacto → entrevista_01m23s-02m10s.mp4
+clip = cut("entrevista.mp4", start=83.0, end=130.0, output="clips/cita.mp4", exact=False)
+clip = cut(video, start=seg.start, end=seg.end)                     # directo desde un Segment
+parse_time("1:23.5")                                                # → 83.5
+```
+- `exact=True` (default): re-codifica a H.264/AAC en `.mp4`, preciso al cuadro.
+- `exact=False`: copia sin re-codificar; inmediato y sin pérdida, pero puede arrancar en el keyframe anterior.
+- Nunca sobrescribe la entrada; un clip existente solo con `force=True`. Si el fin pasa la duración, se recorta con un aviso.
+
+```bash
+transcriba cortar entrevista.mp4 01:23-02:10 04:05-04:40
+transcriba cortar entrevista.mp4 1:23-2:10 --rapido --out clips/ --force
+```
+
 ## Modelos y caché
 | Modelo | Disco aprox. |
 |---|---|

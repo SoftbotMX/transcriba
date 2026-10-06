@@ -6,11 +6,14 @@ import re
 import sys
 import tempfile
 import unicodedata
+import warnings
 from pathlib import Path
 
+from . import clips
 from .backends import MODELS
 from .core import transcribe
-from .errors import BackendNotInstalledError, TranscribaError
+from ._fs import publish
+from .errors import BackendNotInstalledError, InvalidTimeError, TranscribaError
 
 MEDIA_EXTS = frozenset({
     ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".flv", ".wmv", ".mpg", ".mpeg",
@@ -48,7 +51,8 @@ def _key(path: Path) -> str:
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="transcriba", description="Transcribe videos y audios locales con Whisper."
+        prog="transcriba",
+        description="Transcribe videos y audios locales con Whisper. Para cortar clips: transcriba cortar --help",
     )
     p.add_argument("inputs", nargs="+", type=Path, help="archivos o carpetas (recursivo)")
     p.add_argument("--format", type=_formats, default=["txt", "srt"],
@@ -100,7 +104,7 @@ def _write_atomic(path: Path, content: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(content)
-        os.replace(tmp, path)
+        publish(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -109,7 +113,58 @@ def _err(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+def _range(value: str) -> tuple[float, float]:
+    parts = value.split("-")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError(
+            f"rango inválido: {value!r}. Usa INICIO-FIN, p. ej. 01:23-02:10."
+        )
+    try:
+        return clips.parse_time(parts[0]), clips.parse_time(parts[1])
+    except InvalidTimeError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
+def _main_cortar(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="transcriba cortar", description="Corta segmentos de un video por tiempos."
+    )
+    p.add_argument("video", type=Path)
+    p.add_argument("rangos", nargs="+", type=_range, metavar="RANGO",
+                   help="INICIO-FIN, p. ej. 01:23-02:10 o 83-130.5")
+    p.add_argument("--rapido", action="store_true",
+                   help="copia sin re-codificar: inmediato, pero puede arrancar en el keyframe anterior")
+    p.add_argument("--out", type=Path, help="carpeta para los clips (default: junto al video)")
+    p.add_argument("--force", action="store_true", help="sobrescribir clips existentes")
+    args = p.parse_args(argv)
+
+    errors = 0
+    total = len(args.rangos)
+    try:
+        for i, (start, end) in enumerate(args.rangos, 1):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                try:
+                    clip = clips._cut(args.video, start, end, output=None, out_dir=args.out,
+                                      exact=not args.rapido, force=args.force)
+                except TranscribaError as e:
+                    _err(f"[{i}/{total}] ✗ {e}")
+                    errors += 1
+                    continue
+            for w in caught:
+                _err(f"[{i}/{total}] ⚠ {w.message}")
+            print(f"[{i}/{total}] ✓ {clip}", flush=True)
+    except KeyboardInterrupt:
+        _err("\nInterrumpido.")
+        return 130
+    return 1 if errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv and argv[0] == "cortar":
+        return _main_cortar(argv[1:])
     args = _parser().parse_args(argv)
     items, missing = _collect(args.inputs)
 

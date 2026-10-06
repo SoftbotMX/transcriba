@@ -9,6 +9,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
+from ._fs import publish
 from .errors import (
     ClipError,
     ClipExistsError,
@@ -166,7 +167,7 @@ def _cut(
         if proc.returncode != 0:
             tail = "\n".join(proc.stderr.strip().splitlines()[-5:])
             raise ClipError(f"ffmpeg no pudo cortar {src} ({start:.2f}–{end:.2f} s): {tail}")
-        os.replace(tmp, dest)
+        publish(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
     return dest

@@ -213,3 +213,18 @@ def test_public_exports():
     import transcriba
 
     assert {"cut", "parse_time"} <= set(transcriba.__all__)
+
+
+def _default_mode():
+    import os
+
+    umask = os.umask(0)
+    os.umask(umask)
+    return 0o666 & ~umask
+
+
+@requires_ffmpeg
+def test_clip_gets_normal_file_permissions_not_private_temp_mode(make_media):
+    src = make_media("v.mp4", seconds=4.0)
+    clip = clips.cut(src, 1, 2)
+    assert clip.stat().st_mode & 0o777 == _default_mode()
