@@ -4,13 +4,21 @@ Librería + CLI de transcripción local con Whisper (MLX en Apple Silicon, faste
 Spec: `docs/superpowers/specs/2026-10-06-transcriba-design.md`. Plan: `docs/superpowers/plans/2026-10-06-transcriba.md`. · Clips: `docs/superpowers/specs/2026-10-06-cortar-clips-design.md`.
 
 ## Carga de contexto
-Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice global de memoria.
+Al iniciar sesión, en este orden y **sin cargar el índice global de memoria**:
+1. Este archivo.
+2. La memoria de trabajo del proyecto:
+   `~/.claude/projects/-Users-gvaldez-Desktop-Softbot-Proyectos-transcriba/memory/project_transcriba.md`
+   (índice en `MEMORY.md` de esa carpeta; es un enlace a `claude-setup/memoria/` en iCloud).
+3. Solo si la tarea lo pide: `README.md` (toda la funcionalidad) y el spec correspondiente.
+
+Al cerrar una sesión de trabajo, actualizar esa memoria (estado, decisiones, pendientes) y
+agregar un `session_AAAA-MM-DD.md` al índice. Escribir con bash: la herramienta Write da EPERM en iCloud.
 
 ## Comandos
 - `uv sync --all-extras` — entorno (Python 3.12, fijado en `.python-version`)
 - `uv run pytest` — suite rápida (sin modelos)
 - `uv run pytest -m slow` — integración real con `tiny`
-- `uv run transcriba --help`
+- `uv run transcriba --help` · `uv run transcriba cortar --help`
 
 ## Reglas
 - `clips.py` no depende de los backends ni de numpy: cortar no debe requerir un motor de Whisper.
