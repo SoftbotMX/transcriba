@@ -139,3 +139,66 @@ def test_invalid_language_is_usage_error(tmp_path, fake):
         cli.main([str(v), "--language", "español"])
     assert e.value.code == 2
     assert fake == []
+
+
+def test_interrupt_while_rendering_leaves_no_partial_outputs(tmp_path, monkeypatch):
+    def _transcribe(path, language, model, backend):
+        t = Transcript([Segment(0, 1, "hola")], "es", 1.0)
+        def boom():
+            raise KeyboardInterrupt
+        t.to_srt = boom
+        return t
+
+    monkeypatch.setattr(cli, "transcribe", _transcribe)
+    v = touch(tmp_path / "clip.mp4")
+    assert cli.main([str(v)]) == 130
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["clip.mp4"]
+
+
+def test_interrupt_while_transcribing_exits_130(tmp_path, monkeypatch, capsys):
+    def _transcribe(path, language, model, backend):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "transcribe", _transcribe)
+    v = touch(tmp_path / "clip.mp4")
+    assert cli.main([str(v)]) == 130
+    assert "Interrumpido" in capsys.readouterr().err
+
+
+def test_same_file_given_twice_is_transcribed_once(tmp_path, fake):
+    v = touch(tmp_path / "v.mp4")
+    assert cli.main([str(tmp_path), str(v)]) == 0
+    assert len(fake) == 1
+
+
+def test_out_with_several_folders_keeps_them_apart(tmp_path, fake):
+    touch(tmp_path / "a" / "x.mp4")
+    touch(tmp_path / "b" / "x.mp4")
+    out = tmp_path / "o"
+    assert cli.main([str(tmp_path / "a"), str(tmp_path / "b"), "--out", str(out)]) == 0
+    assert (out / "a" / "x.txt").exists()
+    assert (out / "b" / "x.txt").exists()
+
+
+def test_failed_file_does_not_block_its_collision_twin(tmp_path, monkeypatch):
+    calls = []
+
+    def _transcribe(path, language, model, backend):
+        calls.append(path.name)
+        if path.suffix == ".mov":
+            raise AudioExtractionError("sin audio")
+        return Transcript([Segment(0, 1, "desde mp4")], "es", 1.0)
+
+    monkeypatch.setattr(cli, "transcribe", _transcribe)
+    touch(tmp_path / "video.mov")
+    touch(tmp_path / "video.mp4")
+    assert cli.main([str(tmp_path)]) == 1
+    assert calls == ["video.mov", "video.mp4"]
+    assert (tmp_path / "video.txt").read_text(encoding="utf-8") == "desde mp4\n"
+
+
+def test_appledouble_files_are_ignored(tmp_path, fake):
+    touch(tmp_path / "video.mp4")
+    touch(tmp_path / "._video.mp4")
+    assert cli.main([str(tmp_path)]) == 0
+    assert [c["path"].name for c in fake] == ["video.mp4"]

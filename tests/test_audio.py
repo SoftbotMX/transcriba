@@ -57,3 +57,29 @@ def test_video_without_audio_track_raises(make_media):
     with pytest.raises(AudioExtractionError, match="mudo.mp4"):
         with audio.extract_audio(src):
             pass
+
+
+@requires_ffmpeg
+def test_zero_length_audio_raises(tmp_path):
+    import subprocess
+
+    src = tmp_path / "vacio.wav"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "anullsrc=r=16000:cl=mono", "-t", "0", str(src)], check=True)
+    with pytest.raises(AudioExtractionError, match="vacio.wav"):
+        with audio.extract_audio(src):
+            pass
+
+
+def test_read_wav_returns_float32_in_unit_range(tmp_path):
+    import numpy as np
+
+    wav = tmp_path / "a.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(np.array([0, 16384, -32768], dtype="<i2").tobytes())
+    data = audio.read_wav(wav)
+    assert data.dtype == np.float32
+    assert data.tolist() == [0.0, 0.5, -1.0]

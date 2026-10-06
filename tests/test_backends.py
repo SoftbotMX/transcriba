@@ -73,11 +73,17 @@ def test_mlx_backend_maps_result(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=fake_transcribe))
     from transcriba.backends.mlx import MlxBackend
 
-    segs, lang = MlxBackend().transcribe(tmp_path / "a.wav", language="es", model="large-v3-turbo", cache_dir=None)
+    wav = _silent_wav(tmp_path / "a.wav", frames=160)
+    segs, lang = MlxBackend().transcribe(wav, language="es", model="large-v3-turbo", cache_dir=None)
     assert segs == [Segment(0.0, 1.2, " Hola")]
     assert lang == "es"
     assert calls["repo"] == "mlx-community/whisper-large-v3-turbo"
-    assert calls["audio"] == str(tmp_path / "a.wav")
+    # audio ya decodificado: mlx_whisper no vuelve a correr ffmpeg sobre el WAV
+    import numpy as np
+
+    assert isinstance(calls["audio"], np.ndarray)
+    assert calls["audio"].dtype == np.float32
+    assert len(calls["audio"]) == 160
 
 
 def test_mlx_backend_uses_cache_dir(monkeypatch, tmp_path):
@@ -92,9 +98,11 @@ def test_mlx_backend_uses_cache_dir(monkeypatch, tmp_path):
         sys.modules, "huggingface_hub",
         types.SimpleNamespace(snapshot_download=lambda repo, cache_dir: f"{cache_dir}/{repo}"),
     )
-    from transcriba.backends.mlx import MlxBackend
+    from transcriba.backends import mlx
 
-    segs, lang = MlxBackend().transcribe(tmp_path / "a.wav", language=None, model="tiny", cache_dir=tmp_path)
+    monkeypatch.setattr(mlx, "_RESOLVED", {})
+    wav = _silent_wav(tmp_path / "a.wav")
+    segs, lang = mlx.MlxBackend().transcribe(wav, language=None, model="tiny", cache_dir=tmp_path)
     assert seen["repo"] == f"{tmp_path}/mlx-community/whisper-tiny-mlx"
     assert segs == []
     assert lang is None
@@ -169,3 +177,24 @@ def test_faster_backend_passes_decoded_audio_not_path(monkeypatch, tmp_path):
     assert isinstance(audio, np.ndarray)
     assert audio.dtype == np.float32
     assert audio.tolist() == [0.0, 0.5, -1.0]
+
+
+def test_mlx_cache_dir_resolves_snapshot_once_per_process(monkeypatch, tmp_path):
+    """Con cache_dir, snapshot_download consulta el Hub; no debe repetirse en cada video."""
+    downloads = []
+    monkeypatch.setitem(
+        sys.modules, "mlx_whisper",
+        types.SimpleNamespace(transcribe=lambda audio, path_or_hf_repo, language, verbose: {"segments": []}),
+    )
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(snapshot_download=lambda repo, cache_dir: downloads.append(repo) or f"{cache_dir}/{repo}"),
+    )
+    from transcriba.backends import mlx
+
+    monkeypatch.setattr(mlx, "_RESOLVED", {})
+    wav = _silent_wav(tmp_path / "a.wav")
+    be = mlx.MlxBackend()
+    be.transcribe(wav, language="es", model="tiny", cache_dir=tmp_path)
+    be.transcribe(wav, language="es", model="tiny", cache_dir=tmp_path)
+    assert downloads == ["mlx-community/whisper-tiny-mlx"]

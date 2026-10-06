@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import unicodedata
@@ -59,19 +60,43 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _collect(inputs: list[Path]) -> tuple[list[tuple[Path, Path]], list[Path]]:
-    """Devuelve ([(archivo, ruta relativa para --out)], [entradas inexistentes])."""
+    """Devuelve ([(archivo, ruta relativa para --out)], [entradas inexistentes]).
+
+    Con varias carpetas, la ruta relativa conserva el nombre de cada una para que
+    `--out` no las mezcle. Un archivo que llega dos veces se procesa una sola.
+    """
     found: list[tuple[Path, Path]] = []
     missing: list[Path] = []
+    seen: set[Path] = set()
+
+    def add(f: Path, rel: Path) -> None:
+        real = f.resolve()
+        if real not in seen:
+            seen.add(real)
+            found.append((f, rel))
+
     for item in inputs:
         if item.is_dir():
+            prefix = Path(item.resolve().name) if len(inputs) > 1 else Path()
             for f in sorted(item.rglob("*")):
-                if f.is_file() and f.suffix.lower() in MEDIA_EXTS:
-                    found.append((f, f.relative_to(item)))
+                # ._* = metadatos AppleDouble que macOS deja en discos exFAT/FAT
+                if f.is_file() and f.suffix.lower() in MEDIA_EXTS and not f.name.startswith("._"):
+                    add(f, prefix / f.relative_to(item))
         elif item.is_file():
-            found.append((item, Path(item.name)))
+            add(item, Path(item.name))
         else:
             missing.append(item)
     return found, missing
+
+
+def _write_atomic(path: Path, content: str) -> None:
+    """Un corte a media escritura no debe dejar una salida truncada que luego pase por 'ya transcrita'."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _err(msg: str) -> None:
@@ -91,42 +116,49 @@ def main(argv: list[str] | None = None) -> int:
             _err("No se encontraron videos ni audios en las rutas indicadas.")
         return 1
 
+    # Salidas ya ocupadas en esta corrida (escritas o existentes); un archivo que falla no reserva nada.
     planned: set[str] = set()
     total = len(items)
-    for i, (src, rel) in enumerate(items, 1):
-        base = (args.out / rel) if args.out else src
-        outputs = {fmt: base.with_suffix(f".{fmt}") for fmt in args.format}
-        keys = {_key(p) for p in outputs.values()}
-        if planned & keys:
-            _err(f"[{i}/{total}] ✗ {src}: su salida choca con otro archivo del lote; se omite")
-            errors += 1
-            continue
-        planned.update(keys)
+    try:
+        for i, (src, rel) in enumerate(items, 1):
+            base = (args.out / rel) if args.out else src
+            outputs = {fmt: base.with_suffix(f".{fmt}") for fmt in args.format}
+            keys = {_key(p) for p in outputs.values()}
+            if planned & keys:
+                _err(f"[{i}/{total}] ✗ {src}: su salida choca con otro archivo del lote; se omite")
+                errors += 1
+                continue
 
-        if not args.force and all(p.exists() for p in outputs.values()):
-            print(f"[{i}/{total}] ⏭  {src} (ya transcrito)", flush=True)
-            continue
+            if not args.force and all(p.exists() for p in outputs.values()):
+                planned.update(keys)
+                print(f"[{i}/{total}] ⏭  {src} (ya transcrito)", flush=True)
+                continue
 
-        print(f"[{i}/{total}] {src} …", flush=True)
-        try:
-            t = transcribe(src, language=args.language, model=args.model, backend=args.backend)
-        except BackendNotInstalledError as e:
-            _err(f"✗ {e}")
-            return 1
-        except TranscribaError as e:
-            _err(f"   ✗ {e}")
-            errors += 1
-            continue
+            print(f"[{i}/{total}] {src} …", flush=True)
+            try:
+                t = transcribe(src, language=args.language, model=args.model, backend=args.backend)
+            except BackendNotInstalledError as e:
+                _err(f"✗ {e}")
+                return 1
+            except TranscribaError as e:
+                _err(f"   ✗ {e}")
+                errors += 1
+                continue
 
-        try:
-            for fmt, path in outputs.items():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(getattr(t, f"to_{fmt}")(), encoding="utf-8")
-        except OSError as e:
-            _err(f"   ✗ No se pudo escribir la salida de {src}: {e}")
-            errors += 1
-            continue
-        print(f"   ✓ {t.duration:.0f} s de audio, {len(t.segments)} segmentos", flush=True)
+            rendered = {path: getattr(t, f"to_{fmt}")() for fmt, path in outputs.items()}
+            try:
+                for path, content in rendered.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    _write_atomic(path, content)
+            except OSError as e:
+                _err(f"   ✗ No se pudo escribir la salida de {src}: {e}")
+                errors += 1
+                continue
+            planned.update(keys)
+            print(f"   ✓ {t.duration:.0f} s de audio, {len(t.segments)} segmentos", flush=True)
+    except KeyboardInterrupt:
+        _err("\nInterrumpido.")
+        return 130
 
     return 1 if errors else 0
 

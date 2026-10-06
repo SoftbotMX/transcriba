@@ -10,8 +10,6 @@ from pathlib import Path
 
 from .errors import AudioExtractionError, FFmpegNotFoundError, InputNotFoundError
 
-_WAV_HEADER_BYTES = 44
-
 
 @contextmanager
 def extract_audio(path: str | Path) -> Iterator[Path]:
@@ -34,12 +32,34 @@ def extract_audio(path: str | Path) -> Iterator[Path]:
             capture_output=True,
             text=True,
         )
-        if proc.returncode != 0 or not wav.exists() or wav.stat().st_size <= _WAV_HEADER_BYTES:
+        # Se cuentan muestras, no bytes: ffmpeg agrega chunks al header y un WAV vacío pesa ~78 B.
+        if proc.returncode != 0 or not wav.exists() or _frames(wav) == 0:
             tail = "\n".join(proc.stderr.strip().splitlines()[-5:]) or "el archivo no tiene pista de audio"
             raise AudioExtractionError(f"No se pudo extraer el audio de {src}: {tail}")
         yield wav
 
 
+def _frames(wav: Path) -> int:
+    try:
+        with wave.open(str(wav)) as w:
+            return w.getnframes()
+    except (wave.Error, EOFError):
+        return 0
+
+
 def wav_duration(wav: Path) -> float:
     with wave.open(str(wav)) as w:
         return w.getnframes() / w.getframerate()
+
+
+def read_wav(wav: Path):
+    """WAV PCM s16le mono (el que produce `extract_audio`) → numpy float32 en [-1, 1].
+
+    numpy llega con cualquiera de los motores; se importa aquí para que el paquete base no lo exija.
+    """
+    import numpy as np
+
+    with wave.open(str(wav)) as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32)
+    audio /= 32768.0  # in-place: en videos largos evita una tercera copia en memoria
+    return audio
