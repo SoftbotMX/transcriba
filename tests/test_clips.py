@@ -228,3 +228,87 @@ def test_clip_gets_normal_file_permissions_not_private_temp_mode(make_media):
     src = make_media("v.mp4", seconds=4.0)
     clip = clips.cut(src, 1, 2)
     assert clip.stat().st_mode & 0o777 == _default_mode()
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("name", ["-video.mp4", "entrevista:p2.mp4"])
+def test_relative_names_that_look_like_options_or_protocols(make_media, monkeypatch, name):
+    src = make_media(name, seconds=4.0)
+    monkeypatch.chdir(src.parent)
+    clip = clips.cut(name, 1, 2)
+    assert clip.is_file()
+
+
+@pytest.mark.parametrize("start, end", [(float("nan"), 2), (0, float("nan")), (0, float("inf"))])
+def test_non_finite_times_are_invalid(tmp_path, start, end):
+    f = tmp_path / "v.mp4"
+    f.write_bytes(b"x")
+    with pytest.raises(InvalidRangeError):
+        clips.cut(f, start, end)
+
+
+@requires_ffmpeg
+def test_no_clobber_when_another_process_creates_the_clip_meanwhile(make_media, monkeypatch):
+    src = make_media("v.mp4", seconds=4.0)
+    dest = src.with_name("v_00m01s-00m02s.mp4")
+    real_run = subprocess.run
+
+    def run_then_race(cmd, *args, **kwargs):
+        result = real_run(cmd, *args, **kwargs)
+        if Path(cmd[0]).name == "ffmpeg" and "-ss" in cmd:
+            dest.write_bytes(b"del otro proceso")
+        return result
+
+    monkeypatch.setattr(clips.subprocess, "run", run_then_race)
+    with pytest.raises(ClipExistsError):
+        clips.cut(src, 1, 2)
+    assert dest.read_bytes() == b"del otro proceso"
+    assert leftovers(src.parent) == []
+
+
+@requires_ffmpeg
+def test_broken_symlink_at_output_is_not_replaced_without_force(make_media):
+    src = make_media("v.mp4", seconds=4.0)
+    dest = src.with_name("v_00m01s-00m02s.mp4")
+    dest.symlink_to(src.parent / "no-existe.mp4")
+    with pytest.raises(ClipExistsError):
+        clips.cut(src, 1, 2)
+    assert dest.is_symlink()
+
+
+@requires_ffmpeg
+def test_publish_failure_becomes_clip_error_without_leftovers(make_media, monkeypatch):
+    src = make_media("v.mp4", seconds=4.0)
+
+    def denied(*args, **kwargs):
+        raise PermissionError("Operation not permitted")
+
+    monkeypatch.setattr(clips.os, "link", denied)
+    monkeypatch.setattr(clips.os, "replace", denied)
+    with pytest.raises(ClipError, match="publicar"):
+        clips.cut(src, 1, 2)
+    assert leftovers(src.parent) == []
+
+
+@requires_ffmpeg
+def test_fast_mode_drops_data_streams(tmp_path):
+    src = tmp_path / "iphone.mov"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=3",
+                    "-f", "lavfi", "-i", "sine=duration=3", "-shortest",
+                    "-c:v", "mpeg4", "-c:a", "aac", "-timecode", "00:00:00:00", str(src)], check=True)
+    assert "data" in probe(src, "stream=codec_type")
+    clip = clips.cut(src, 0.5, 2, exact=False)
+    assert "data" not in probe(clip, "stream=codec_type")
+
+
+@requires_ffmpeg
+def test_cut_does_not_touch_process_umask(make_media, monkeypatch):
+    calls = []
+    real_umask = clips.os.umask
+    monkeypatch.setattr(clips.os, "umask", lambda m: calls.append(m) or real_umask(m))
+    import transcriba._fs as fs
+    monkeypatch.setattr(fs.os, "umask", lambda m: calls.append(m) or real_umask(m))
+    src = make_media("v.mp4", seconds=4.0)
+    clips.cut(src, 1, 2)
+    assert calls == []

@@ -4,7 +4,6 @@ import argparse
 import os
 import re
 import sys
-import tempfile
 import unicodedata
 import warnings
 from pathlib import Path
@@ -12,7 +11,7 @@ from pathlib import Path
 from . import clips
 from .backends import MODELS
 from .core import transcribe
-from ._fs import publish
+from ._fs import publish, staging
 from .errors import BackendNotInstalledError, InvalidTimeError, TranscribaError
 
 MEDIA_EXTS = frozenset({
@@ -96,17 +95,12 @@ def _collect(inputs: list[Path]) -> tuple[list[tuple[Path, Path]], list[Path]]:
     return found, missing
 
 
-def _write_atomic(path: Path, content: str) -> None:
+def _write_atomic(path: Path, content: str, *, overwrite: bool) -> None:
     """Un corte a media escritura no debe dejar una salida truncada que luego pase por 'ya transcrita'."""
-    # Nombre único con creación exclusiva: no sigue un symlink plantado ni choca con otro proceso.
-    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    tmp = Path(name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(content)
-        publish(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    with staging(path.parent) as stage:
+        tmp = stage / path.name
+        tmp.write_text(content, encoding="utf-8")
+        publish(tmp, path, overwrite=overwrite)
 
 
 def _err(msg: str) -> None:
@@ -219,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 for path, content in rendered.items():
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    _write_atomic(path, content)
+                    _write_atomic(path, content, overwrite=args.force)
             except OSError as e:
                 _err(f"   ✗ No se pudo escribir la salida de {src}: {e}")
                 errors += 1

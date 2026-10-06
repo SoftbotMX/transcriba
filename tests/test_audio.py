@@ -111,3 +111,12 @@ def test_ffmpeg_launch_failure_becomes_audio_extraction_error(tmp_path, monkeypa
     with pytest.raises(AudioExtractionError, match="ffmpeg"):
         with audio.extract_audio(f):
             pass
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("name", ["-video.mp4", "entrevista:p2.mp4"])
+def test_relative_names_that_look_like_options_or_protocols(make_media, monkeypatch, name):
+    src = make_media(name)
+    monkeypatch.chdir(src.parent)
+    with audio.extract_audio(name) as wav:
+        assert wav.exists()

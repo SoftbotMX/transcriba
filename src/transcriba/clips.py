@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import functools
+import math
 import os
 import re
 import shutil
 import subprocess
-import tempfile
 import warnings
 from pathlib import Path
 
-from ._fs import publish
+from ._fs import publish, staging
 from .errors import (
     ClipError,
     ClipExistsError,
@@ -56,7 +56,10 @@ _EXACT = [
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
 ]
-_FAST = ["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero"]
+# Sin pistas de datos: los metadatos de iPhone/drones (mebx, djmd) no siempre se pueden copiar.
+# -write_tmcd 0: el muxer MOV/MP4 no regenera la pista de timecode desde los metadatos.
+_FAST = ["-map", "0", "-map", "-0:d", "-c", "copy", "-ignore_unknown", "-write_tmcd", "0",
+         "-avoid_negative_ts", "make_zero"]
 
 
 @functools.lru_cache(maxsize=None)
@@ -68,7 +71,7 @@ def _has_encoder(ffmpeg: str, name: str) -> bool:
 def _probe_duration(src: Path, ffprobe: str) -> float:
     proc = subprocess.run(
         [ffprobe, "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nw=1:nk=1", str(src)],
+         "-of", "default=nw=1:nk=1", str(src.resolve())],
         capture_output=True, text=True,
     )
     try:
@@ -106,7 +109,7 @@ def _cut(
     src = Path(path)
     if not src.is_file():
         raise InputNotFoundError(f"No existe el archivo: {src}")
-    if start < 0 or end <= start:
+    if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end <= start:
         raise InvalidRangeError(
             f"Rango inválido {start:g}–{end:g} s: el inicio debe ser ≥ 0 y menor que el fin."
         )
@@ -141,7 +144,7 @@ def _cut(
         raise ClipExistsError(f"La salida {dest} es el propio archivo de entrada; elige otra ruta.")
     if dest.is_dir():
         raise ClipExistsError(f"La salida {dest} es una carpeta; indica un archivo.")
-    if dest.exists() and not force:
+    if os.path.lexists(dest) and not force:
         raise ClipExistsError(f"Ya existe {dest}; usa force=True (o --force) para sobrescribirlo.")
     if exact and not _has_encoder(ffmpeg, "libx264"):
         raise ClipError(
@@ -149,25 +152,30 @@ def _cut(
             "Usa el modo rápido (exact=False / --rapido) o instala un ffmpeg con libx264."
         )
 
+    # Ruta absoluta para ffmpeg/ffprobe: un nombre relativo que empieza con "-" se toma como
+    # opción, y uno con ":" (p. ej. "zoom-10:30.mp4") como protocolo.
+    src_arg = str(src.resolve())
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.stem}.", suffix=dest.suffix)
-        os.close(fd)
+        with staging(dest.parent) as stage:
+            tmp = stage / f"clip{dest.suffix}"
+            cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                   "-ss", f"{start:.3f}", "-i", src_arg, "-t", f"{end - start:.3f}",
+                   *(_EXACT if exact else _FAST), str(tmp)]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True)
+            except OSError as e:
+                raise ClipError(f"No se pudo ejecutar ffmpeg ({ffmpeg}): {e}") from e
+            if proc.returncode != 0:
+                tail = "\n".join(proc.stderr.strip().splitlines()[-5:])
+                raise ClipError(f"ffmpeg no pudo cortar {src} ({start:.2f}–{end:.2f} s): {tail}")
+            try:
+                publish(tmp, dest, overwrite=force)
+            except FileExistsError:
+                raise ClipExistsError(
+                    f"Ya existe {dest} (se creó mientras se cortaba); usa force=True (o --force) "
+                    "para sobrescribirlo."
+                ) from None
     except OSError as e:
-        raise ClipError(f"No se pudo preparar la salida {dest}: {e}") from e
-    tmp = Path(name)
-    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-           "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}",
-           *(_EXACT if exact else _FAST), str(tmp)]
-    try:
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
-        except OSError as e:
-            raise ClipError(f"No se pudo ejecutar ffmpeg ({ffmpeg}): {e}") from e
-        if proc.returncode != 0:
-            tail = "\n".join(proc.stderr.strip().splitlines()[-5:])
-            raise ClipError(f"ffmpeg no pudo cortar {src} ({start:.2f}–{end:.2f} s): {tail}")
-        publish(tmp, dest)
-    finally:
-        tmp.unlink(missing_ok=True)
+        raise ClipError(f"No se pudo preparar o publicar el clip {dest}: {e}") from e
     return dest

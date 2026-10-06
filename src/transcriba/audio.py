@@ -35,7 +35,7 @@ def extract_audio(path: str | Path) -> Iterator[Path]:
         try:
             proc = subprocess.run(
                 [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                 "-i", str(src), "-vn", "-ac", "1", "-ar", "16000",
+                 "-i", str(src.resolve()), "-vn", "-ac", "1", "-ar", "16000",
                  "-c:a", "pcm_s16le", "-f", "wav", str(wav)],
                 capture_output=True,
                 text=True,
