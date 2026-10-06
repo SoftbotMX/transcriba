@@ -20,3 +20,7 @@ class BackendNotInstalledError(TranscribaError):
 
 class UnknownModelError(TranscribaError):
     pass
+
+
+class TranscriptionError(TranscribaError):
+    pass

@@ -115,3 +115,27 @@ def test_backend_not_installed_aborts_batch(tmp_path, monkeypatch, capsys):
 def test_empty_folder_exits_1(tmp_path, fake, capsys):
     assert cli.main([str(tmp_path)]) == 1
     assert "No se encontraron" in capsys.readouterr().err
+
+
+def test_collision_ignores_case_like_the_macos_filesystem(tmp_path, fake):
+    touch(tmp_path / "Video.mp4")
+    touch(tmp_path / "video.mov")
+    assert cli.main([str(tmp_path)]) == 1
+    assert len(fake) == 1
+
+
+def test_write_failure_is_reported_and_batch_continues(tmp_path, fake, capsys):
+    touch(tmp_path / "src" / "a.mp4")
+    touch(tmp_path / "src" / "b.mp4")
+    out = touch(tmp_path / "soy-un-archivo")  # --out apunta a un archivo: mkdir falla
+    assert cli.main([str(tmp_path / "src"), "--out", str(out)]) == 1
+    assert len(fake) == 2
+    assert "No se pudo escribir" in capsys.readouterr().err
+
+
+def test_invalid_language_is_usage_error(tmp_path, fake):
+    v = touch(tmp_path / "clip.mp4")
+    with pytest.raises(SystemExit) as e:
+        cli.main([str(v), "--language", "español"])
+    assert e.value.code == 2
+    assert fake == []

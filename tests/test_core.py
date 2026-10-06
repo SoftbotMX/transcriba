@@ -44,3 +44,17 @@ def test_transcribe_wires_audio_backend_and_duration(make_media, monkeypatch, tm
 def test_unknown_model_fails_before_touching_file(tmp_path):
     with pytest.raises(UnknownModelError):
         transcriba.transcribe(tmp_path / "no-existe.mp4", model="enorme")
+
+
+@requires_ffmpeg
+def test_unexpected_engine_error_becomes_transcriba_error(make_media, monkeypatch):
+    class Boom:
+        name = "boom"
+
+        def transcribe(self, wav_path, *, language, model, cache_dir):
+            raise ValueError("language xx not supported")
+
+    monkeypatch.setattr(core, "get_backend", lambda name: Boom())
+    src = make_media("clip.mp4")
+    with pytest.raises(transcriba.TranscribaError, match="clip.mp4.*language xx not supported"):
+        transcriba.transcribe(src)

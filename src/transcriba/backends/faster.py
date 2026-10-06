@@ -38,5 +38,6 @@ def _read_wav(wav_path: Path):
     import numpy as np
 
     with wave.open(str(wav_path)) as w:
-        frames = w.readframes(w.getnframes())
-    return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32)
+    audio /= 32768.0  # in-place: en videos largos evita una tercera copia en memoria
+    return audio
