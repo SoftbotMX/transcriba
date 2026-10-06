@@ -1,7 +1,7 @@
 # transcriba
 
-Librería + CLI de transcripción local con Whisper (MLX en Apple Silicon, faster-whisper en Linux).
-Spec: `docs/superpowers/specs/2026-10-06-transcriba-design.md`. Plan: `docs/superpowers/plans/2026-10-06-transcriba.md`.
+Librería + CLI de transcripción local con Whisper (MLX en Apple Silicon, faster-whisper en Linux) y corte de clips por tiempos.
+Spec: `docs/superpowers/specs/2026-10-06-transcriba-design.md`. Plan: `docs/superpowers/plans/2026-10-06-transcriba.md`. · Clips: `docs/superpowers/specs/2026-10-06-cortar-clips-design.md`.
 
 ## Carga de contexto
 Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice global de memoria.
@@ -13,6 +13,7 @@ Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice globa
 - `uv run transcriba --help`
 
 ## Reglas
+- `clips.py` no depende de los backends ni de numpy: cortar no debe requerir un motor de Whisper.
 - `import transcriba` no debe importar `mlx_whisper` ni `faster_whisper` (hay un test que lo vigila).
 - Toda falla esperable lanza `TranscribaError` o subclase, con mensaje en español accionable.
 - Lógica nueva entra por TDD; los tests rápidos usan backends falsos, nunca modelos reales.

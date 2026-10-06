@@ -247,3 +247,13 @@ def test_directories_named_like_outputs_are_not_treated_as_done(tmp_path, fake, 
     (tmp_path / "clip.srt").mkdir()
     assert cli.main([str(v)]) == 1
     assert "ya transcrito" not in capsys.readouterr().out
+
+
+def test_outputs_get_normal_file_permissions(tmp_path, fake):
+    import os
+
+    umask = os.umask(0)
+    os.umask(umask)
+    v = touch(tmp_path / "clip.mp4")
+    assert cli.main([str(v)]) == 0
+    assert (tmp_path / "clip.txt").stat().st_mode & 0o777 == 0o666 & ~umask

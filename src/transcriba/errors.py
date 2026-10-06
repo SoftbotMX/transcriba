@@ -24,3 +24,19 @@ class UnknownModelError(TranscribaError):
 
 class TranscriptionError(TranscribaError):
     pass
+
+
+class InvalidTimeError(TranscribaError):
+    pass
+
+
+class InvalidRangeError(TranscribaError):
+    pass
+
+
+class ClipExistsError(TranscribaError):
+    pass
+
+
+class ClipError(TranscribaError):
+    pass
