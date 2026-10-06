@@ -23,5 +23,6 @@ packages = ["src/transcriba"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 markers = ["slow: carga modelos reales de Whisper (lento, descarga ~75 MB la primera vez)"]
 addopts = "-m 'not slow'"

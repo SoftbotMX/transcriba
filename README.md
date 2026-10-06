@@ -1,3 +1,63 @@
 # transcriba
 
-Transcripción local de videos y audios con Whisper.
+Transcripción **local y offline** de videos y audios con Whisper.
+Usa MLX en Macs con Apple Silicon y faster-whisper (CPU) en Linux, con la misma interfaz.
+
+## Requisitos
+- Python ≥ 3.11
+- `ffmpeg` en el PATH (`brew install ffmpeg` / `apt install ffmpeg`)
+
+## Instalación en otro proyecto
+```bash
+# Mac Apple Silicon
+pip install "transcriba[mlx] @ git+ssh://git@github.com/SoftbotMX/transcriba.git"
+# Linux / VPS
+pip install "transcriba[faster] @ git+ssh://git@github.com/SoftbotMX/transcriba.git"
+```
+
+## Uso como librería
+```python
+from transcriba import transcribe, TranscribaError
+
+t = transcribe("entrevista.mp4")                 # español, large-v3-turbo, motor automático
+t = transcribe("clip.mov", language=None)        # autodetecta idioma
+t = transcribe("x.mp4", model="small", cache_dir="/data/modelos")
+
+print(t.text, t.language, t.duration)
+for s in t.segments:
+    print(s.start, s.end, s.text)
+open("x.srt", "w").write(t.to_srt())             # también to_txt / to_vtt / to_json
+```
+Toda falla esperable lanza `TranscribaError` con un mensaje que explica qué hacer.
+
+## Uso como CLI
+```bash
+transcriba video.mp4                         # deja video.txt y video.srt al lado
+transcriba carpeta/ --format srt,vtt,json    # recursivo; salta los ya transcritos
+transcriba carpeta/ --out salidas/ --force   # re-transcribe en otra carpeta
+transcriba x.mp4 --language auto --model large-v3 --backend faster
+```
+
+## Modelos y caché
+| Modelo | Disco aprox. |
+|---|---|
+| tiny | 75 MB |
+| base | 145 MB |
+| small | 480 MB |
+| medium | 1.5 GB |
+| **large-v3-turbo** (default) | 1.6 GB |
+| large-v3 | 3.1 GB |
+
+Se descargan una vez al caché de Hugging Face (`~/.cache/huggingface/hub`, o `HF_HOME`),
+o a `cache_dir`. Cada motor descarga su propio formato.
+
+## Desarrollo
+```bash
+uv sync --all-extras
+uv run pytest            # suite rápida, sin modelos
+uv run pytest -m slow    # integración real con el modelo tiny
+```
+
+Si `uv run transcriba` falla con `ModuleNotFoundError: No module named 'transcriba'` en macOS:
+el sistema marcó como ocultos los `.pth` del venv y Python ≥ 3.12.13 los ignora. Arreglo:
+`chflags nohidden .venv/lib/python3.*/site-packages/*.pth`

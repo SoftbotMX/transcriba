@@ -9,6 +9,17 @@ from transcriba.errors import BackendNotInstalledError, TranscribaError, Unknown
 from transcriba.models import Segment
 
 
+def _silent_wav(path, frames=160):
+    import wave
+
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * frames)
+    return path
+
+
 def test_check_model_accepts_known_and_rejects_unknown():
     for m in backends.MODELS:
         backends.check_model(m)
@@ -103,9 +114,10 @@ def test_faster_backend_maps_result_and_caches_model(monkeypatch, tmp_path):
     from transcriba.backends import faster
 
     monkeypatch.setattr(faster, "_MODEL_CACHE", {})
+    wav = _silent_wav(tmp_path / "a.wav")
     be = faster.FasterBackend()
-    segs, lang = be.transcribe(tmp_path / "a.wav", language=None, model="tiny", cache_dir=tmp_path)
-    be.transcribe(tmp_path / "a.wav", language=None, model="tiny", cache_dir=tmp_path)
+    segs, lang = be.transcribe(wav, language=None, model="tiny", cache_dir=tmp_path)
+    be.transcribe(wav, language=None, model="tiny", cache_dir=tmp_path)
     assert segs == [Segment(0.0, 2.0, " Hola mundo")]
     assert lang == "es"
     assert created == [("tiny", "cpu", "int8", str(tmp_path))]
@@ -119,3 +131,38 @@ def test_importing_package_does_not_import_engines():
         "assert 'mlx_whisper' not in sys.modules and 'faster_whisper' not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_faster_backend_passes_decoded_audio_not_path(monkeypatch, tmp_path):
+    """faster-whisper decodifica rutas con PyAV, y PyAV 19 rompió su llamada
+    (`metadata_errors`). Le pasamos el WAV ya decodificado como float32 en [-1, 1]."""
+    import wave
+
+    import numpy as np
+
+    wav = tmp_path / "a.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(np.array([0, 16384, -32768], dtype="<i2").tobytes())
+
+    received = {}
+
+    class FakeModel:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, audio, language):
+            received["audio"] = audio
+            return iter([]), types.SimpleNamespace(language="es")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    from transcriba.backends import faster
+
+    monkeypatch.setattr(faster, "_MODEL_CACHE", {})
+    faster.FasterBackend().transcribe(wav, language="es", model="tiny", cache_dir=None)
+    audio = received["audio"]
+    assert isinstance(audio, np.ndarray)
+    assert audio.dtype == np.float32
+    assert audio.tolist() == [0.0, 0.5, -1.0]

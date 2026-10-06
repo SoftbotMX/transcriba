@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 
 from ..models import Segment
@@ -24,5 +25,18 @@ class FasterBackend:
     def transcribe(
         self, wav_path: Path, *, language: str | None, model: str, cache_dir: Path | None
     ) -> tuple[list[Segment], str | None]:
-        segments, info = self._load(model, cache_dir).transcribe(str(wav_path), language=language)
+        # Se pasa el audio ya decodificado: con una ruta, faster-whisper usa PyAV y
+        # faster-whisper 1.2.1 + PyAV 19 truena (`metadata_errors`).
+        segments, info = self._load(model, cache_dir).transcribe(
+            _read_wav(wav_path), language=language
+        )
         return [Segment(s.start, s.end, s.text) for s in segments], info.language
+
+
+def _read_wav(wav_path: Path):
+    """WAV PCM s16le mono (el que produce `extract_audio`) → float32 en [-1, 1]."""
+    import numpy as np
+
+    with wave.open(str(wav_path)) as w:
+        frames = w.readframes(w.getnframes())
+    return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0

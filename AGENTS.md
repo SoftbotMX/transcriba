@@ -1,0 +1,26 @@
+# transcriba
+
+Librería + CLI de transcripción local con Whisper (MLX en Apple Silicon, faster-whisper en Linux).
+Spec: `docs/superpowers/specs/2026-10-06-transcriba-design.md`. Plan: `docs/superpowers/plans/2026-10-06-transcriba.md`.
+
+## Carga de contexto
+Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice global de memoria.
+
+## Comandos
+- `uv sync --all-extras` — entorno (Python 3.12, fijado en `.python-version`)
+- `uv run pytest` — suite rápida (sin modelos)
+- `uv run pytest -m slow` — integración real con `tiny`
+- `uv run transcriba --help`
+
+## Reglas
+- `import transcriba` no debe importar `mlx_whisper` ni `faster_whisper` (hay un test que lo vigila).
+- Toda falla esperable lanza `TranscribaError` o subclase, con mensaje en español accionable.
+- Lógica nueva entra por TDD; los tests rápidos usan backends falsos, nunca modelos reales.
+- Fuera de alcance salvo decisión explícita: diarización, traducción, app web, servicio HTTP.
+
+## Gotchas
+- **faster-whisper recibe audio decodificado (numpy), no la ruta.** Con ruta usa PyAV, y
+  faster-whisper 1.2.1 + PyAV 19 truena (`metadata_errors`). No "simplificar" a pasar la ruta.
+- **`.pth` ocultos en macOS:** el proyecto vive en el Escritorio y macOS marca `hidden` los `.pth`
+  del venv; Python 3.12.13 los ignora y `transcriba` deja de importarse. pytest no depende de eso
+  (`pythonpath = ["src"]`); para la CLI: `chflags nohidden .venv/lib/python3.*/site-packages/*.pth`.
