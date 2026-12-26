@@ -1,7 +1,7 @@
 # Cortar clips — Diseño
 
 Fecha: 2026-10-06 · Estado: aprobado en conversación, pendiente revisión del spec escrito
-Proyecto base: `docs/superpowers/specs/2026-10-06-transcriba-design.md` (sus reglas globales aplican).
+Proyecto base: `docs/specs/2026-10-06-transcriba-design.md` (sus reglas globales aplican).
 
 ## Propósito
 

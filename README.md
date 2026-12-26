@@ -203,7 +203,7 @@ src/transcriba/
   clips.py       cut(), parse_time()
   _fs.py         escritura en carpeta privada + publicación atómica
   cli.py         CLI (transcribir y `cortar`)
-docs/superpowers/specs/   diseños · docs/superpowers/plans/   planes de implementación
+docs/specs/   diseños · docs/plans/   planes de implementación
 ```
 
 En macOS con el Escritorio en iCloud, el entorno vive fuera de la sincronización:

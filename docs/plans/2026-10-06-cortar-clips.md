@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, ffmpeg/ffprobe (libx264 + aac para modo exacto), pytest.
 
-**Spec:** `docs/superpowers/specs/2026-10-06-cortar-clips-design.md` (y el spec base `docs/superpowers/specs/2026-10-06-transcriba-design.md`).
+**Spec:** `docs/specs/2026-10-06-cortar-clips-design.md` (y el spec base `docs/specs/2026-10-06-transcriba-design.md`).
 
 ## Global Constraints
 
@@ -726,7 +726,7 @@ transcriba cortar entrevista.mp4 1:23-2:10 --rapido --out clips/ --force
 ```markdown
 - `clips.py` no depende de los backends ni de numpy: cortar no debe requerir un motor de Whisper.
 ```
-y en la línea `Spec:` agregar `· Clips: docs/superpowers/specs/2026-10-06-cortar-clips-design.md`.
+y en la línea `Spec:` agregar `· Clips: docs/specs/2026-10-06-cortar-clips-design.md`.
 
 - [ ] **Step 4: Correr y verificar**
 

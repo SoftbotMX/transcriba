@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12 (vía uv), hatchling, mlx-whisper 0.4.x, faster-whisper 1.2.x, ffmpeg, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-10-06-transcriba-design.md`
+**Spec:** `docs/specs/2026-10-06-transcriba-design.md`
 
 ## Global Constraints
 
@@ -1328,7 +1328,7 @@ uv run pytest -m slow    # integración real con el modelo tiny
 # transcriba
 
 Librería + CLI de transcripción local con Whisper (MLX en Apple Silicon, faster-whisper en Linux).
-Spec: `docs/superpowers/specs/2026-10-06-transcriba-design.md`. Plan: `docs/superpowers/plans/2026-10-06-transcriba.md`.
+Spec: `docs/specs/2026-10-06-transcriba-design.md`. Plan: `docs/plans/2026-10-06-transcriba.md`.
 
 ## Carga de contexto
 Al iniciar sesión, lee solo este archivo y el spec. No cargues el índice global de memoria.
